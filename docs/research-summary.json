@@ -43,7 +43,7 @@
       "At a one tick spread, trade when |gap| >= theta. Keep updating the sums while the spread is two ticks."
     ],
     "relearn": "Every 6 hours in the final test, on at most the latest 4,000 moves.",
-    "code": "strategy.ts, about 100 lines of TypeScript. Not in the repo yet."
+    "code": "strategy.ts, about 100 lines of TypeScript."
   },
   "simulation": {
     "paper_market_with_G_visible": "Best simulated profit was 2% to 8% below the paper's formula in three books.",

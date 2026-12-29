@@ -1,0 +1,161 @@
+{
+  "about": "Summary of the first research round on this repo, written for another LLM. Read docs/parameter-guide.md and docs/two-tick-spreads.md for the strategy itself.",
+  "date": "2026-12-28",
+  "status": "Proof of concept finished. No profitable market found. No live trading, no orders and no accounts were used.",
+  "goal": "Find out whether the market taking mean reversion strategy in arXiv 2608.00885 can make money on prediction and crypto markets.",
+  "conclusion": {
+    "answer": "No, not on Polymarket, Kalshi or Hyperliquid when trading instantly on one minute data.",
+    "reason": "After a one tick move the mid returns 0.3 cents on Polymarket and 0.0 on Kalshi, while a round trip costs 1.0 to 4.5 cents. On Hyperliquid the mid keeps going.",
+    "confidence": "High for one minute data and these dates. Unknown below one minute."
+  },
+  "constraints_from_owner": [
+    "Market taking only, as in the paper. Do not propose waiting orders.",
+    "Use past data, not long live recordings.",
+    "Yes/No markets must be priced 15 to 85 cents.",
+    "Trade only at a one tick spread.",
+    "Parameters may move within the day.",
+    "Explain results in plain words with one simple point per picture."
+  ],
+  "paper": {
+    "title": "Optimal Trading of Microstructure Mean Reversion",
+    "author": "Lucas Rabechini Amaral",
+    "arxiv": "2608.00885",
+    "model": "G = M - X, where M is the mid and X a hidden efficient price that follows a random walk. G closes at speed alpha.",
+    "rule": "Target -1 lot when G >= theta, +1 when G <= -theta, otherwise hold. Never flat after the first trade.",
+    "band": "theta = (phi + sqrt(phi^2 + 4 s^2)) / 2",
+    "cost": "phi = half the spread + fee per share",
+    "profit_rate": "alpha * s * sqrt(2 / pi) * exp(-theta^2 / (2 s^2))",
+    "key_ratio": "gamma = phi / s. Share of the zero cost profit left: 0.25 -> 63%, 0.5 -> 45%, 1 -> 23%, 1.5 -> 11%, 2 -> 4%, 3 -> 0.4%.",
+    "assumes": ["G is visible", "fills are instant at the quotes", "the trader is small", "the spread is one tick nearly always"],
+    "effect_of_hiding_G": "s_estimated / s_true = (1 - K) / sqrt(1 + K^2), with K = sigma_X / sigma_M. K 0.3 -> 0.67, 0.5 -> 0.45, 0.7 -> 0.25, 0.9 -> 0.07.",
+    "effect_of_tick_size": "None by itself. When moves come in ticks, s shrinks with the tick and the ratio stays the same. Fees do not shrink, so with a fee a smaller tick is worse."
+  },
+  "simplest_strategy": {
+    "description": "Matches the best estimable version of the two-tick guide in simulation with one regression and no separate fit of alpha or K.",
+    "steps": [
+      "Classify each mid move: close if the spread before was over one tick, else open if the spread after is over one tick, else slide. Set moves of 3 ticks or more to zero (news).",
+      "Keep three sums Y[slide], Y[open], Y[close]. Each decays by exp(-fade * hours) and gains the signed price change of its kind.",
+      "Set ahead = 5 average waits between moves. Regress mid(t + ahead) - mid(t) on the three sums, no intercept.",
+      "Try fade = m / ahead for m in [0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.3, 1.6, 2] and keep the best score.",
+      "Clamp slopes to at most 0, so the model can only bet on moves returning. Without this it learns momentum.",
+      "weights = -slope / (1 - exp(-1)). gap = weights . Y. s = root of the time average of gap^2.",
+      "score = (rows / 5 / 2) * ln(total squares / missed squares). Trade only if score >= 4 and at least 100 moves were seen.",
+      "At a one tick spread, trade when |gap| >= theta. Keep updating the sums while the spread is two ticks."
+    ],
+    "relearn": "Every 6 hours in the final test, on at most the latest 4,000 moves.",
+    "code": "strategy.ts, about 100 lines of TypeScript. Not in the repo yet."
+  },
+  "simulation": {
+    "paper_market_with_G_visible": "Best simulated profit was 2% to 8% below the paper's formula in three books.",
+    "guide_scenarios_profit_ticks_per_unit_time": {
+      "columns": ["A", "B", "C", "D", "E", "F"],
+      "guide_simple": [0.249, 0.292, 0.094, 0.101, 0.036, 0.022],
+      "guide_three_weights": [0.254, 0.345, 0.117, 0.143, 0.035, 0.019],
+      "simplest": [0.244, 0.336, 0.123, 0.148, 0.035, 0.024],
+      "simplest_with_half_tick_fee": [0.084, 0.145, 0.037, 0.032, -0.001, -0.001]
+    },
+    "guide_claims_not_reproduced": [
+      "Profit <= R. It was 1.18, 1.21 and 1.73 times R in C, E and F.",
+      "The simple filter is always enough with few slides and a slower two tick speed. One random market gave 23% of the three weights profit."
+    ],
+    "note": "The slope clamp was added after these runs. A, C and E were rerun with it and did not change. B, D and F were not rerun.",
+    "fill_delay": "A delay of 0.1 of a gap's life keeps 41% to 65% of profit with market orders."
+  },
+  "market_requirements": {
+    "moves_while_a_gap_lasts": { "needed": "about 3 or more", "polymarket_median": 0.22, "kalshi_median": 0.17 },
+    "K": { "needed": "below about 0.65", "polymarket_median": 0.67, "kalshi_median": 0.67 },
+    "fee": "well under half a tick",
+    "bounce_against_cost": "s must be at least phi / 3.75 to trade under the guide's 4 s cutoff, and about phi / 2 to earn anything.",
+    "fill_time": "under a tenth of a gap's life"
+  },
+  "real_market_results": {
+    "after_one_tick_moves": {
+      "note": "Model free. Mid return 5 minutes after a one tick move at a one tick spread. Cost is a round trip. Polymarket and Kalshi rows use markets with 1 cent ticks.",
+      "polymarket_no_fee": { "markets": 52, "moves": 4927, "returned_cents": 0.21, "cost_cents": 1.0 },
+      "polymarket_with_fee": { "markets": 176, "moves": 25210, "returned_cents": 0.31, "cost_cents": 2.16 },
+      "kalshi": { "markets": 466, "moves": 57639, "returned_cents": 0.0, "cost_cents": 3.72 },
+      "hyperliquid": { "markets": 52, "moves": 41716, "returned_percent": -0.007, "cost_percent": 0.096 },
+      "markets_above_cost": "0 of 694 with 1 cent ticks on Polymarket and Kalshi at 5 minutes. Best 79% of cost. With smaller ticks included, 1 of 722 was above, but not clearly. None clearly above at 1, 15 or 60 minutes."
+    },
+    "walk_forward_simplest": {
+      "note": "One share per market, after costs, learned only on earlier prices. Ranges are 80%, clustered by event.",
+      "polymarket": { "markets": 513, "trades": 459, "total_cents": -615, "range_cents": 295 },
+      "polymarket_if_no_fee": { "markets": 513, "trades": 775, "total_cents": -86, "range_cents": 275 },
+      "kalshi": { "markets": 1040, "trades": 662, "total_cents": -2407, "range_cents": 679 },
+      "kalshi_if_no_fee": { "markets": 1040, "trades": 1329, "total_cents": -1834, "range_cents": 765 },
+      "hyperliquid": { "markets": 99, "trades": 7, "result": "too few trades to mean anything" }
+    },
+    "walk_forward_guide_simple": {
+      "polymarket": { "trades": 136, "total_cents": -27, "range_cents": 124 },
+      "kalshi": { "trades": 18, "total_cents": -152, "range_cents": 77 },
+      "hyperliquid": { "trades": 0 }
+    },
+    "walk_forward_guide_three_weights": "Not settled on real markets. The final run had a bug that logged many empty trades.",
+    "hyperliquid_seconds": "In 19.5 minutes of real quotes on 30 markets, 22 clearly kept going 1 second after a move and 1 clearly returned (xyz:SPCX)."
+  },
+  "other_findings": [
+    "Refitting every hour with weights that halve every 48 hours predicted unseen prices best on 12 ceasefire markets. Windows under about 24 hours were worse than no model.",
+    "On those markets the forecast was right (0.95 returned per 1 expected) only when jumps of 1.5 ticks or more were treated as news. That cutoff was chosen after seeing the data.",
+    "Only half tick moves returned there. They are the spread opening and closing.",
+    "Trading only at one tick changed nothing against the paper's rule, because the band is already wider at two ticks.",
+    "Dropping the guide's 4 s cutoff gave 68 trades on 256 Polymarket markets: 0.35 cents returned after 5 minutes against a 1.12 cent round trip.",
+    "Polymarket geopolitics and non-election politics had no clearly better price elsewhere. Hyperliquid coins follow larger exchanges by about 0.6 to 0.8 seconds."
+  ],
+  "false_leads": [
+    { "claim": "North Korea missile test markets on Polymarket were profitable.", "why_wrong": "Spreads were guessed from the mid as 1 to 2 cents. Live books showed 2 to 5 cents." },
+    { "claim": "PUMP on Hyperliquid was a candidate.", "why_wrong": "The learned bounce was about three times the later one. It lost even without fees." },
+    { "claim": "Tokyo temperature markets were profitable.", "why_wrong": "It did not hold on the two weeks before." },
+    { "claim": "Kalshi KXBTCY-27JAN0100-B52500 earned 1.29 dollars a share over 118 trades.", "why_wrong": "The model had learned momentum. The next price range lost 15 cents with the same bet." },
+    { "claim": "Markets with 0.1 cent ticks would be cheaper to trade.", "why_wrong": "The bounce shrinks with the tick." }
+  ],
+  "data_sources": {
+    "polymarket": {
+      "markets": "https://gamma-api.polymarket.com/markets/keyset?closed=false&limit=100&version=v1&version=v2",
+      "one_minute_mids": "https://data-api.polymarket.com/v2/prices-history?token_id=ID&start=UNIX&end=UNIX&bucket_seconds=60",
+      "trades": "https://data-api.polymarket.com/v2/trades?condition=ID&limit=500",
+      "live_socket": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+      "notes": [
+        "One minute mids reach back about 7.5 to 10 days. Past bids and asks are not published.",
+        "A mid on a half tick means an odd spread, which can be 1, 3 or 5 ticks. Check the live book before assuming 1.",
+        "v2 markets use positionIds, v1 use clobTokenIds. Yes and No books mirror each other.",
+        "volume24hr counts shares, liquidity is dollars.",
+        "The midpoint endpoint invents a mid when one side is empty.",
+        "Keep socket subscriptions to about 500 ids a message. Larger ones silently lose opening books."
+      ],
+      "taker_fee": "rate * price * (1 - price) per share. Rate 0 for geopolitics, 0.01 for most crypto, politics, economics, culture, weather and mentions, 0.05 for sports, elections, finance, tech and Bitcoin 5 and 15 minute markets."
+    },
+    "kalshi": {
+      "base": "https://api.elections.kalshi.com/trade-api/v2",
+      "one_minute_bids_and_asks": "/markets/candlesticks?market_tickers=A,B&start_ts=UNIX&end_ts=UNIX&period_interval=1",
+      "notes": [
+        "Public, no account. Real past bids and asks for at least 14 days.",
+        "10,000 market-minutes a call. A missing candle means no change.",
+        "Tapered markets use 0.1 cent ticks below 10 and above 90 cents."
+      ],
+      "taker_fee": "0.07 * price * (1 - price) per contract. Zero on KXBTCY, KXETHY, KXCITRINI and KXGAMBLINGREPEAL."
+    },
+    "hyperliquid": {
+      "base": "POST https://api.hyperliquid.xyz/info",
+      "one_minute_candles": "candleSnapshot, at most 5,000 candles, about 11 calls a minute",
+      "notes": [
+        "Candles come from trades, so bid and ask bounce looks like reversion. Rebuild the mid first. The rebuilt mid matched real quotes within one step only 49% of the time.",
+        "The bbo socket channel gives real quotes.",
+        "Every quote change for the first day of each month is free at datasets.tardis.dev (book_ticker). Not downloaded."
+      ],
+      "taker_fee": "0.045% on main futures, 0.009% on builder futures in growth mode, 0.07% on spot."
+    }
+  },
+  "limits": [
+    "One minute data hides anything faster.",
+    "Dates are 15 to 28 December 2026, a holiday period. Polymarket covers up to 10 days, Kalshi 14 and Hyperliquid 3.5.",
+    "Polymarket spreads were inferred from the mid and checked live on some markets only.",
+    "Order sizes were ignored, so every trade is assumed to fill.",
+    "Markets in one event move together, so there are fewer independent samples than markets."
+  ],
+  "open_questions": [
+    "Can a second venue's price for the same event stand in for the hidden efficient price?",
+    "Does any market have about 3 or more moves while a gap lasts, K below 0.65 and almost no fee?",
+    "Is there reversion within seconds on Polymarket or Kalshi? This needs recorded quotes."
+  ],
+  "suggested_next_step": "Match events listed on both Kalshi and Polymarket, use one price as the efficient price for the other, and test on past data. This is a new strategy, not the paper's."
+}

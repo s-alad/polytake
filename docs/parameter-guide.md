@@ -36,7 +36,7 @@ Units: prices in dollars, time in average hours on the activity clock from step 
 
 Input: the time, best bid and best ask at every change of either. Trades are not used.
 
-1. Check that the spread is one tick about 99% of the time. Otherwise the model does not fit the market.
+1. Check that the spread is one tick about 99% of the time. If it is often two ticks, use [two-tick-spreads.md](two-tick-spreads.md) instead.
 2. Remove quotes that flicker on a fixed schedule. They look like reversion but cannot be traded.
 3. Cut the history at recording breaks and at single moves of three ticks or more (news). No step, change or sum may span a cut.
 
@@ -158,4 +158,4 @@ E[(M(tau+u) - M(tau))^2] = sigma_X^2 * u + (sigma_M^2 - sigma_X^2) * (1 - exp(-a
 
 ## Not in version 1
 
-The exact filter uses six more parameters, the base rates and slopes of the three kinds of mid move in the paper's (2.5). It is worth fitting only if the spread often opens to two ticks or the gap exceeds about 1.5 ticks.
+The exact filter uses six more parameters, the base rates and slopes of the three kinds of mid move in the paper's (2.5). It is worth fitting only if the gap exceeds about 1.5 ticks. For a spread that is often two ticks, use [two-tick-spreads.md](two-tick-spreads.md).
